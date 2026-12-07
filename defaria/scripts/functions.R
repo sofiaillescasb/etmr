@@ -469,6 +469,76 @@ plot_cells_3d_fixed <- function(cds,
 }
 
 
-
+#confusion matrix
+make_cm <- function(df, n_folds, filename) {
+  for (
+    i in seq_along(
+      1:n_folds)
+    ) { 
+  for (j in c(1,2)) {
+    df <- cv_results[[i]][[3+j]]
+    all_classes <- union(
+      as.character(df[[1]]),
+      as.character(df[[2]])
+    )
+    
+    cm <- table(
+      Predicted = factor(df[[2]], levels = all_classes),
+      Actual    = factor(df[[1]], levels = all_classes)
+    )
+    
+    prop_mat <- prop.table(cm, margin = 2)
+    prop_mat[is.nan(prop_mat)] <- 0
+    
+    cm_norm_df <- merge(
+      as.data.frame(prop_mat),
+      as.data.frame(cm),
+      by = c("Predicted", "Actual"),
+      suffixes = c(".prop", ".count")
+    )
+    cm_norm_df$Predicted <- factor(cm_norm_df$Predicted, levels = rownames(cm))
+    cm_norm_df$Actual    <- factor(cm_norm_df$Actual,    levels = colnames(cm))
+    #separate loop later ig
+    cm_list[[i]][[j]] <- ggplot(cm_norm_df, aes(x = Predicted, y = Actual, fill = Freq.prop)) +
+      geom_tile(color = "white", linewidth = 0.5) +
+      geom_text(
+        aes(label = sprintf("%.2f\n(n=%d)", Freq.prop, Freq.count)),
+        size = 3
+      ) +
+      scale_fill_gradient(low = "#ffeef2", high = "#d81159", limits = c(0, 1)) +
+      labs(
+        title = paste0(
+          "Fold ", 
+          i, 
+          " Confusion Matrix " , 
+          ifelse(j==1, "Developmental Stage", "Cell type")),
+        subtitle = 
+          "(Normalized by Actual Class)",
+        x = "Predicted",
+        y = "Actual",
+        fill = "Recall"
+      ) +
+      theme_minimal(base_size = 14) +
+      theme(
+        panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1)
+      ) + 
+      scale_y_discrete(limits = rev)
+    
+    ggsave(
+      paste0(
+        "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/query_confusion_matrix_",
+        i, 
+        "_",
+        filename,
+        "_",
+        names(cv_results[[i]])[[3+j]],
+        ".png"),
+      width = ifelse(j==1, 8,16),
+      height = ifelse(j==1, 6,10)
+    )
+  } 
+}
+  }
 
 
