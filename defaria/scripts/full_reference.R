@@ -212,6 +212,19 @@ merged_reference <- FindClusters(
   random.seed = 2026
 )
 
+merged_reference@meta.data <- merged_reference@meta.data |>
+  mutate(
+    # Unified Gestational Age (GA) in weeks (Herring convention: GA 38 = birth)
+    GA_weeks = case_when(
+      dataset != "Herring" ~ gestational_age + 2,
+      dataset == "Herring" & collapsed_birth == "prebirth" ~ gestational_age,
+      dataset == "Herring" &collapsed_birth == "postbirth"  ~ 38 + (postbirth_age / 7),
+      TRUE ~ NA_real_
+    ),
+    # Log-transformed age for smooth visualization and regression across fetal + 0-3 yrs
+    log2_GA_weeks  = log2(GA_weeks + 1)
+  )
+
 qs_save(merged_reference, "/media/sofia/TOSHIBA EXT/developing_human_brain/merged_reference_int.qs2", 
         nthreads = 7)
 
@@ -247,6 +260,104 @@ tumor <- MapQuery(
   reduction.model = "umap",
   verbose = TRUE
 )
+
+
+tumor <- TransferData(
+  anchorset = tumor_anchors,
+  reference = merged_reference,
+  query = tumor,
+  refdata = list(pred_GA = t(as.matrix(merged_reference@meta.data |> select(log2_GA_weeks)))),
+  dims = 1:30
+)
+
+tumor$pred_GA_weeks <- as.numeric(
+  GetAssayData(tumor, assay = "predicted_pred_GA", layer = "data")[1, ]
+)
+
+FeaturePlot(tumor, features = "pred_GA_weeks") &
+  scale_colour_gradient(
+    low = "#2166AC",      # blue: fetal / earlier gestation    
+    high = "#B2182B",     # red: postbirth / older
+    name = "Pred. GA\n(weeks)"
+  )
+
+DimPlot(
+  tumor, 
+  group.by = c(
+    "predicted.Region",
+    "predicted.Celltype", 
+    "predicted.DevStage",
+    "predicted.Cluster",
+    "predicted.GA_weeks"), 
+  reduction = "ref.umap",
+  ncol = 2
+)
+
+tumor$predicted.Cluster <- as.factor(
+  as.numeric(
+    tumor$predicted.Cluster
+    )
+  )
+
+plot_hist(tumor@meta.data, "by_group_celltypes", "predicted.Celltype", "predicted.Celltype")
+plot_hist(tumor@meta.data, "predicted.Cluster", "predicted.Celltype")
+plot_hist(tumor@meta.data, "predicted.Cluster", "by_group_celltypes")
+
+cluster_pred_celltype <- tumor@meta.data |>
+  count(predicted.Cluster, predicted.Celltype) |>
+  group_by(predicted.Cluster) |>
+  mutate(percentage = n / sum(n) * 100) |>
+  ungroup()
+
+majority_celltype <- cluster_pred_celltype |>
+  filter(percentage >= 50) |>
+  mutate(predicted.Cluster = as.character(predicted.Cluster)) |>
+  select(predicted.Cluster, predicted.Celltype) |>
+  deframe()
+
+celltype_per_cell <- majority_celltype[
+  as.character(tumor$predicted.Cluster)
+]
+
+names(celltype_per_cell) <- colnames(tumor)
+
+tumor <- AddMetaData(
+  tumor,
+  metadata = celltype_per_cell,
+  col.name = "majority_pred_celltype"
+)
+
+DimPlot(tumor, group.by = c("predicted.Celltype", "predicted.Cluster"), label = TRUE) & NoLegend()
+
+age <- c(
+  "GSM8058157" = 31.2, 
+  "GSM8058158" = 12, 
+  "GSM8058159" = 30, 
+  "GSM8058160" = 29, 
+  "GSM8058161" = 12, 
+  "GSM8058162" = 35, 
+  "GSM8058163" = 48, 
+  "GSM8058164" = 34, 
+  "GSM8058165"= 39.6)
+
+Idents(tumor) <- "orig.ident"
+
+tumor@meta.data["Age"]  <- age[Idents(tumor)]
+
+cluster_pred_region <- tumor@meta.data |>
+  count(predicted.Cluster, predicted.Region) |>
+  group_by(predicted.Cluster) |>
+  mutate(percentage = n / sum(n) * 100) |>
+  ungroup()
+
+cluster_pred_devstage <- tumor@meta.data |>
+  count(predicted.Cluster, predicted.DevStage) |>
+  group_by(predicted.Cluster) |>
+  mutate(percentage = n / sum(n) * 100) |> 
+  filter(percentage > 60)|>
+  ungroup()
+
+
 
 # summary(holdout$predicted.Celltype.score[holdout$collapsed_birth == "postbirth"])
 # summary(holdout$predicted.Celltype.score[holdout$collapsed_birth == "prebirth"])
