@@ -218,7 +218,7 @@ merged_reference@meta.data <- merged_reference@meta.data |>
     GA_weeks = case_when(
       dataset != "Herring" ~ gestational_age + 2,
       dataset == "Herring" & collapsed_birth == "prebirth" ~ gestational_age,
-      dataset == "Herring" &collapsed_birth == "postbirth"  ~ 38 + (postbirth_age / 7),
+      dataset == "Herring" & collapsed_birth == "postbirth"  ~ 38 + (postbirth_age / 7),
       TRUE ~ NA_real_
     ),
     # Log-transformed age for smooth visualization and regression across fetal + 0-3 yrs
@@ -232,6 +232,20 @@ tumor <- qs_read("/home/sofia/Projects/etmr/defaria/snRNA/data/processed/preproc
 DefaultAssay(tumor) <- "RNA"
 tumor <- DietSeurat(tumor, assays = "RNA")
 tumor <- JoinLayers(tumor)
+age <- c(
+  "GSM8058157" = 31.2, 
+  "GSM8058158" = 12, 
+  "GSM8058159" = 30, 
+  "GSM8058160" = 29, 
+  "GSM8058161" = 12, 
+  "GSM8058162" = 35, 
+  "GSM8058163" = 48, 
+  "GSM8058164" = 34, 
+  "GSM8058165"= 39.6)
+
+Idents(tumor) <- "orig.ident"
+
+tumor@meta.data["Age"]  <- age[Idents(tumor)]
 
 gc()
 
@@ -261,6 +275,8 @@ tumor <- MapQuery(
   verbose = TRUE
 )
 
+tumor$predicted.DevStage <- factor(tumor$predicted.DevStage, levels = c("prebirth", "postbirth"))
+
 
 tumor <- TransferData(
   anchorset = tumor_anchors,
@@ -274,34 +290,192 @@ tumor$pred_GA_weeks <- as.numeric(
   GetAssayData(tumor, assay = "predicted_pred_GA", layer = "data")[1, ]
 )
 
-FeaturePlot(tumor, features = "pred_GA_weeks") &
-  scale_colour_gradient(
-    low = "#2166AC",      # blue: fetal / earlier gestation    
-    high = "#B2182B",     # red: postbirth / older
-    name = "Pred. GA\n(weeks)"
-  )
-
-DimPlot(
-  tumor, 
-  group.by = c(
-    "predicted.Region",
-    "predicted.Celltype", 
-    "predicted.DevStage",
-    "predicted.Cluster",
-    "predicted.GA_weeks"), 
-  reduction = "ref.umap",
-  ncol = 2
-)
-
 tumor$predicted.Cluster <- as.factor(
   as.numeric(
     tumor$predicted.Cluster
-    )
   )
+)
 
-plot_hist(tumor@meta.data, "by_group_celltypes", "predicted.Celltype", "predicted.Celltype")
-plot_hist(tumor@meta.data, "predicted.Cluster", "predicted.Celltype")
-plot_hist(tumor@meta.data, "predicted.Cluster", "by_group_celltypes")
+library(scales)
+
+brks <- c(3.0, 3.1, 3.2, 3.3, 3.4, 3.5)
+pcw_vals <- round((2^brks) - 2, 1)
+
+lbls <- c(
+  paste0(pcw_vals[-length(pcw_vals)], " pcw"),
+  paste0(">", pcw_vals[length(pcw_vals)], " pcw")
+)
+
+predicted_age_umap <- FeaturePlot(
+  tumor,
+  features = "pred_GA_weeks",
+  reduction = "ref.umap"
+) &
+  scale_color_viridis_c(
+    limits = c(3.0, 3.5),
+    oob = scales::squish,
+    breaks = brks,
+    labels = lbls,
+    name = "Pred. Age"
+  ) & ggtitle("Predicted age (Postconception Week)")
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/predicted_age_umap.jpeg", 
+  predicted_age_umap, 
+  width = 8, height = 7, units = "in")
+##################################tumor region#########################################################3
+
+brain_location <- setNames(c("right fronto-temporal",
+                             "cerebello-pontine angle",
+                             "posterior fossa",
+                             "posterior fossa",
+                             "supratentorial",
+                             "supratentorial",
+                             "frontal",
+                             "supratentorial", 
+                             "supratentorial"), c("KK22-H-225",
+                                                  "KK22-H-226",
+                                                  "KK22-H-227",
+                                                  "KK23-H-507",
+                                                  "KK23-H-508",
+                                                  "KK23-H-509",
+                                                  "KK23-H-510",
+                                                  "KK23-H-511",
+                                                  "KK23-H-512"
+                             ))
+
+
+Idents(tumor) <- "Sample_ID"
+
+tumor@meta.data["actual_region"]  <- brain_location[as.factor(Idents(tumor))]
+
+region_tumor_umap <- DimPlot(
+  tumor, 
+  group.by = c("predicted.Region", "actual_region"), 
+  reduction = "ref.umap"
+)
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/region_tumor_umap.jpeg", 
+  region_tumor_umap, 
+  width = 14, height = 7, units = "in")
+##################################tumor cell type#########################################################3
+ct_tumor_umap <- DimPlot(
+  tumor, 
+  group.by = c("predicted.Celltype", "by_group_celltypes"), 
+  reduction = "ref.umap"
+)
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/ct_tumor_umap.jpeg", 
+  ct_tumor_umap, 
+  width = 14, height = 7, units = "in")
+##################################tumor age#########################################################3
+age_tumor_umap <- DimPlot(
+  tumor, 
+  group.by = c("predicted.DevStage", "Age"), 
+  reduction = "ref.umap"
+) + ggtitle("Actual Age (months)")
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/age_tumor_umap.jpeg", 
+  age_tumor_umap, 
+  width = 14, height = 7, units = "in")
+##################################tumor cluster#########################################################3
+cluster_tumor_umap <- DimPlot(
+  tumor, 
+  group.by = "predicted.Cluster", 
+  reduction = "ref.umap",
+  label = TRUE
+) + NoLegend()
+    
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/cluster_tumor_umap.jpeg", 
+  cluster_tumor_umap, 
+  width = 8, height = 7, units = "in")
+
+################################## violins #########################################################3
+brks <- c(3.0, 3.2, 3.4, 3.6, 4.0, 5.0, 6.0)
+# lbls <- paste0(round(2^brks, 1), "w")
+# Or for PCW labels on the y-axis:
+lbls <- paste0(round((2^brks) - 2, 1), " pcw")
+
+
+tumor$id_age <- paste0(tumor$orig.ident, "_", tumor$Age, "m")
+Idents(tumor) <- "id_age"
+
+tumor_violin_age <- VlnPlot(
+  tumor,
+  features = "pred_GA_weeks",
+  pt.size = 0,
+   alpha = 0.6,
+) +
+  scale_y_continuous(
+    breaks = brks,
+    labels = lbls
+  ) +
+  labs(
+    x = "ID",
+    y = "Predicted Age (PCW)",
+    title = "Predicted Developmental Age by ID"
+  ) +
+  NoLegend()
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/tumor_violin_age.jpeg", 
+  tumor_violin_age, 
+  width = 10, height = 8, units = "in")
+
+
+tumor$predicted.Celltype <- droplevels(as.factor(tumor$predicted.Celltype))
+Idents(tumor) <- "predicted.Celltype"
+
+tumor_violin_ct <- VlnPlot(
+  tumor,
+  features = "pred_GA_weeks",
+  pt.size = 0.01,
+  alpha = 0.6
+) +
+  scale_y_continuous(
+    breaks = brks,
+    labels = lbls
+  ) +
+  labs(
+    x = "Predicted Cell Type",
+    y =  "Predicted Age (GA weeks)",
+    title = "Predicted Cell Type by Cluster"
+  ) +
+  NoLegend()
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/tumor_violin_ct.jpeg", 
+  tumor_violin_ct, 
+  width = 14, height = 8, units = "in")
+
+Idents(tumor) <- "by_group_celltypes"
+
+tumor_violin_ct_annotated <- VlnPlot(
+  tumor,
+  features = "pred_GA_weeks",
+  pt.size = 0.01,
+  alpha = 0.6
+) +
+  scale_y_continuous(
+    breaks = brks,
+    labels = lbls
+  ) +
+  labs(
+    x = "Annotated Cell Type",
+    y =  "Predicted Age (GA weeks)",
+    title = "Annotated Cell Type by Cluster"
+  ) +
+  NoLegend()
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/tumor_violin_ct_annotated.jpeg", 
+  tumor_violin_ct_annotated, 
+  width = 16, height = 8, units = "in")
+
 
 cluster_pred_celltype <- tumor@meta.data |>
   count(predicted.Cluster, predicted.Celltype) |>
@@ -310,7 +484,7 @@ cluster_pred_celltype <- tumor@meta.data |>
   ungroup()
 
 majority_celltype <- cluster_pred_celltype |>
-  filter(percentage >= 50) |>
+  filter(percentage >= 33) |>
   mutate(predicted.Cluster = as.character(predicted.Cluster)) |>
   select(predicted.Cluster, predicted.Celltype) |>
   deframe()
@@ -327,22 +501,19 @@ tumor <- AddMetaData(
   col.name = "majority_pred_celltype"
 )
 
-DimPlot(tumor, group.by = c("predicted.Celltype", "predicted.Cluster"), label = TRUE) & NoLegend()
 
-age <- c(
-  "GSM8058157" = 31.2, 
-  "GSM8058158" = 12, 
-  "GSM8058159" = 30, 
-  "GSM8058160" = 29, 
-  "GSM8058161" = 12, 
-  "GSM8058162" = 35, 
-  "GSM8058163" = 48, 
-  "GSM8058164" = 34, 
-  "GSM8058165"= 39.6)
+major_celltype_tumor_umap <- DimPlot(
+  tumor, 
+  group.by = "majority_pred_celltype", 
+  reduction = "ref.umap",
+  label = TRUE
+) + NoLegend()
 
-Idents(tumor) <- "orig.ident"
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/major_celltype_tumor_umap.jpeg", 
+  major_celltype_tumor_umap, 
+  width = 8, height = 7, units = "in")
 
-tumor@meta.data["Age"]  <- age[Idents(tumor)]
 
 cluster_pred_region <- tumor@meta.data |>
   count(predicted.Cluster, predicted.Region) |>
@@ -357,75 +528,43 @@ cluster_pred_devstage <- tumor@meta.data |>
   filter(percentage > 60)|>
   ungroup()
 
+#############################histograms######################################################
+tumor$pred_celltype_abbr <- gsub("Other Neurons /", "", tumor$predicted.Celltype)
+tumor$by_group_celltypes_abbr <- gsub("Neurons_immature", "IN", tumor$by_group_celltypes)
+tumor$by_group_celltypes_abbr <- gsub("Oligodendrocyte", "Oligo", tumor$by_group_celltypes_abbr)
+tumor$by_group_celltypes_abbr <- gsub("_RGC", "", tumor$by_group_celltypes_abbr)
 
 
-# summary(holdout$predicted.Celltype.score[holdout$collapsed_birth == "postbirth"])
-# summary(holdout$predicted.Celltype.score[holdout$collapsed_birth == "prebirth"])
-# 
-# 
-# meta <- holdout@meta.data %>%
-#   mutate(cell_barcode = rownames(holdout@meta.data))
-# 
-# inspect_stage_errors <- function(df, stage_label, top_n_pairs = 15, n_lowest_cells = 20) {
-#   sub_df <- df %>%
-#     filter(.data$collapsed_birth == stage_label)
-#   
-#   # 1. Top misclassified (Truth -> Predicted) pairs
-#   top_misclassified <- sub_df %>%
-#     filter(
-#       !is.na(harmonized_cell_type),
-#       !is.na(predicted.Celltype),
-#       predicted.Celltype != harmonized_cell_type
-#     ) %>%
-#     count(
-#       truth = harmonized_cell_type,
-#       predicted = predicted.Celltype,
-#       sort = TRUE,
-#       name = "n_cells"
-#     ) %>%
-#     mutate(
-#       pct_of_stage_errors = round(100 * n_cells / sum(n_cells), 2)
-#     ) %>%
-#     slice_head(n = top_n_pairs)
-#   
-#   # 2. Lowest-scoring cells in this developmental stage
-#   cols_to_show <- intersect(
-#     c(
-#       "cell_barcode",
-#       "id",
-#       "dataset",
-#       "harmonized_region",
-#       "harmonized_cell_type",
-#       "predicted.Celltype",
-#       "predicted.Celltype.score",
-#       "predicted.DevStage",
-#       "predicted.DevStage.score"
-#     ),
-#     colnames(sub_df)
-#   )
-#   
-#   lowest_scoring_cells <- sub_df %>%
-#     arrange(predicted.Celltype.score, predicted.DevStage.score) %>%
-#     select(all_of(cols_to_show)) %>%
-#     slice_head(n = n_lowest_cells)
-#   
-#   cat("\n====================================================\n")
-#   cat("Stage:", stage_label, "| Total cells:", nrow(sub_df), "\n")
-#   cat("Total misclassified cells:", nrow(sub_df %>% filter(predicted.Celltype != harmonized_cell_type)), "\n")
-#   
-#   list(
-#     top_misclassified = top_misclassified,
-#     lowest_scoring_cells = lowest_scoring_cells
-#   )
-# }
-# 
-# prebirth_diag <- inspect_stage_errors(meta, "prebirth", top_n_pairs = 15, n_lowest_cells = 20)
-# postbirth_diag <- inspect_stage_errors(meta, "postbirth", top_n_pairs = 15, n_lowest_cells = 20)
-# 
-# # View results
-# prebirth_diag$top_misclassified
-# prebirth_diag$lowest_scoring_cells
-# 
-# postbirth_diag$top_misclassified
-# postbirth_diag$lowest_scoring_cells
+pred_celltype_byid <- plot_hist(tumor@meta.data, "id_age", "pred_celltype_abbr", "pred_celltype_abbr") 
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/pred_celltype_byid.jpeg", 
+  pred_celltype_byid, 
+  width = 12, height = 14, units = "in")
+
+my_celltype_byid <- plot_hist(tumor@meta.data, "id_age", "by_group_celltypes_abbr", "by_group_celltypes_abbr")
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/my_celltype_byid.jpeg", 
+  my_celltype_byid, 
+  width = 12, height = 14, units = "in")
+
+combined_ct_by_id <- pred_celltype_byid / my_celltype_byid
+
+ggsave(
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/combined_ct_by_id.jpeg", 
+  combined_ct_by_id, 
+  width = 12, height = 18, units = "in")
+
+qs_save(
+  tumor, 
+  "/home/sofia/Projects/etmr/defaria/snRNA/data/processed/preprocessed/tumor_lbtransfered.qs2",
+  nthreads = 7
+  )
+qs_save(
+  tumor, 
+  "/media/sofia/TOSHIBA EXT/developing_human_brain/data/tumor_lbtransfered.qs2",
+  nthreads = 7
+)
+
   
