@@ -554,7 +554,7 @@ combined_ct_by_id <- pred_celltype_byid / my_celltype_byid
 ggsave(
   "/media/sofia/TOSHIBA EXT/developing_human_brain/plots/combined_ct_by_id.jpeg", 
   combined_ct_by_id, 
-  width = 12, height = 18, units = "in")
+  width = 12, height = 14, units = "in")
 
 qs_save(
   tumor, 
